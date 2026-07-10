@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, KeyboardEvent, useMemo, useRef, useState } from "react";
+import { DragEvent, FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, DotsSixVertical, Plus, Trash } from "@phosphor-icons/react";
 import { useStudioStore } from "@/store/useStudioStore";
 import { quarterNotesPerBar } from "@/lib/music/meter";
@@ -14,11 +14,16 @@ const parseSequence = (value: string) => value
   .map((item) => item.trim())
   .filter(Boolean);
 
+const CHORD_DRAG_TYPE = "application/x-harmonai-chord";
+const POINTER_CHORD_INSERT_EVENT = "harmonai:insert-chord";
+const DRAG_POSITION_EVENT = "harmonai:chord-drag-position";
+
 export function Timeline() {
   const project = useStudioStore((state) => state.project);
   const playhead = useStudioStore((state) => state.playhead);
   const setPlayhead = useStudioStore((state) => state.setPlayhead);
   const addChordSequence = useStudioStore((state) => state.addChordSequence);
+  const addChord = useStudioStore((state) => state.addChord);
   const selectChord = useStudioStore((state) => state.selectChord);
   const updateChord = useStudioStore((state) => state.updateChord);
   const removeChord = useStudioStore((state) => state.removeChord);
@@ -31,6 +36,7 @@ export function Timeline() {
   const clearComparisons = useStudioStore((state) => state.clearComparisons);
   const [entry, setEntry] = useState("");
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dropIndicatorIndex, setDropIndicatorIndex] = useState<number | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const chordRefs = useRef(new Map<string, HTMLElement>());
 
@@ -44,6 +50,10 @@ export function Timeline() {
   ).starts, [project.chords]);
   const barBeats = quarterNotesPerBar(project.context.meter);
   const rulerMarks = Array.from({ length: Math.ceil(totalBeats / barBeats) + 1 }, (_, index) => index * barBeats);
+  const selectedChord = project.chords.find((chord) => chord.id === project.selectedChordId) ?? null;
+  const selectedChordIndex = selectedChord ? project.chords.findIndex((chord) => chord.id === selectedChord.id) : -1;
+  const dropIndicatorPosition = dropIndicatorIndex === null ? null
+    : `${(project.chords.slice(0, dropIndicatorIndex).reduce((sum, chord) => sum + chord.beats, 0) / totalBeats) * 100}%`;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -73,6 +83,38 @@ export function Timeline() {
     setAnnouncement(`${symbol} deleted. Use Undo to restore it.`);
     focusChord(fallbackId);
   };
+
+  const insertDroppedChord = (event: DragEvent<HTMLElement>, index: number) => {
+    const symbol = event.dataTransfer.getData(CHORD_DRAG_TYPE);
+    if (!symbol) return false;
+    event.preventDefault();
+    addChord(symbol, index);
+    setAnnouncement(`${symbol} inserted at position ${index + 1}.`);
+    return true;
+  };
+
+  useEffect(() => {
+    const insertFromTonalMap = (event: Event) => {
+      const detail = (event as CustomEvent<{ symbol?: unknown; index?: unknown }>).detail;
+      if (typeof detail?.symbol !== "string" || !detail.symbol.trim() || typeof detail.index !== "number") return;
+      const index = Math.max(0, Math.min(Math.round(detail.index), useStudioStore.getState().project.chords.length));
+      addChord(detail.symbol, index);
+      setAnnouncement(`${detail.symbol} inserted at position ${index + 1}.`);
+    };
+    window.addEventListener(POINTER_CHORD_INSERT_EVENT, insertFromTonalMap);
+    return () => window.removeEventListener(POINTER_CHORD_INSERT_EVENT, insertFromTonalMap);
+  }, [addChord]);
+
+  useEffect(() => {
+    const updateDropIndicator = (event: Event) => {
+      const index = (event as CustomEvent<{ index?: unknown }>).detail?.index;
+      setDropIndicatorIndex(typeof index === "number" && Number.isInteger(index)
+        ? Math.max(0, Math.min(index, useStudioStore.getState().project.chords.length))
+        : null);
+    };
+    window.addEventListener(DRAG_POSITION_EVENT, updateDropIndicator);
+    return () => window.removeEventListener(DRAG_POSITION_EVENT, updateDropIndicator);
+  }, []);
 
   const handleChordKeyDown = (event: KeyboardEvent<HTMLElement>, id: string, symbol: string, index: number) => {
     if (event.target !== event.currentTarget) return;
@@ -181,7 +223,22 @@ export function Timeline() {
           <strong>Harmony</strong>
           <span>{totalBeats} beats</span>
         </div>
-        <div className="chord-track" role="list" aria-label="Chords in sequence" onClick={(event) => event.currentTarget === event.target && selectChord(null)}>
+        <div
+          className="chord-track"
+          role="list"
+          aria-label="Chords in sequence"
+          data-chord-drop-index={project.chords.length}
+          data-chord-drop-kind="append"
+          onClick={(event) => event.currentTarget === event.target && selectChord(null)}
+          onDragOver={(event) => {
+            if (event.dataTransfer.types.includes(CHORD_DRAG_TYPE)) event.preventDefault();
+          }}
+          onDrop={(event) => {
+            if (event.target !== event.currentTarget) return;
+            insertDroppedChord(event, project.chords.length);
+          }}
+        >
+          {dropIndicatorPosition && <div className="chord-drop-indicator" data-testid="chord-drop-indicator" style={{ left: dropIndicatorPosition }} aria-hidden="true"><span>Insert</span></div>}
           <div className="playhead" style={{ left: `${Math.min(100, (playhead / totalBeats) * 100)}%` }} aria-hidden="true" />
           {project.chords.map((chord, index) => {
             const selected = chord.id === project.selectedChordId;
@@ -191,6 +248,8 @@ export function Timeline() {
                 key={chord.id}
                 className={`chord-block ${selected ? "is-selected" : ""}`}
                 style={{ flexGrow: chord.beats, flexBasis: 0 }}
+                data-chord-drop-index={index}
+                data-chord-drop-kind="chord"
                 ref={(element) => {
                   if (element) chordRefs.current.set(chord.id, element);
                   else chordRefs.current.delete(chord.id);
@@ -208,7 +267,13 @@ export function Timeline() {
                 onDragStart={() => setDragIndex(index)}
                 onDragEnd={() => setDragIndex(null)}
                 onDragOver={(event) => event.preventDefault()}
-                onDrop={() => {
+                onDrop={(event) => {
+                  const bounds = event.currentTarget.getBoundingClientRect();
+                  const insertionIndex = index + (event.clientX >= bounds.left + bounds.width / 2 ? 1 : 0);
+                  if (insertDroppedChord(event, insertionIndex)) {
+                    event.stopPropagation();
+                    return;
+                  }
                   if (dragIndex !== null) {
                     const movedSymbol = project.chords[dragIndex]?.symbol ?? "Chord";
                     moveChord(dragIndex, index);
@@ -229,44 +294,6 @@ export function Timeline() {
                   />
                 ) : <strong>{displaySymbol}</strong>}
                 <span className="chord-meta">{chord.beats} beats</span>
-                {selected && (
-                  <div className="chord-block-actions">
-                    <select
-                      value={chord.beats}
-                      onChange={(event) => updateChord(chord.id, { beats: Number(event.target.value) })}
-                      onClick={(event) => event.stopPropagation()}
-                      aria-label={`${chord.symbol} duration in beats`}
-                    >
-                      {[0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8].map((beats) => <option key={beats} value={beats}>{beats}</option>)}
-                    </select>
-                    <select
-                      value={chord.inversion}
-                      onChange={(event) => updateChord(chord.id, { inversion: Number(event.target.value) })}
-                      onClick={(event) => event.stopPropagation()}
-                      aria-label={`${chord.symbol} inversion`}
-                      title="Inversion"
-                    >
-                      <option value={0}>Root</option>
-                      <option value={1}>1st</option>
-                      <option value={2}>2nd</option>
-                      <option value={3}>3rd</option>
-                    </select>
-                    <select
-                      value={chord.voicing}
-                      onChange={(event) => updateChord(chord.id, { voicing: event.target.value as typeof chord.voicing })}
-                      onClick={(event) => event.stopPropagation()}
-                      aria-label={`${chord.symbol} voicing`}
-                      title="Voicing"
-                    >
-                      <option value="close">Close</option>
-                      <option value="open">Open</option>
-                      <option value="drop2">Drop 2</option>
-                      <option value="drop3">Drop 3</option>
-                    </select>
-                    <button onClick={(event) => { event.stopPropagation(); duplicateAndFocus(chord.id, chord.symbol); }} aria-label={`Duplicate ${chord.symbol}`} title="Duplicate chord"><Copy weight="bold" /></button>
-                    <button onClick={(event) => { event.stopPropagation(); deleteAndFocus(chord.id, chord.symbol, index); }} aria-label={`Delete ${chord.symbol}`} title="Delete chord (Undo available)"><Trash weight="bold" /></button>
-                  </div>
-                )}
               </article>
             );
           })}
@@ -275,6 +302,30 @@ export function Timeline() {
           )}
         </div>
       </div>
+      {selectedChord && (
+        <section className="timeline-chord-editor" aria-label={`Edit ${selectedChord.symbol}`}>
+          <strong>Editing <span>{formatChordNotation(selectedChord.symbol, contextAtBeat(project, chordStarts[selectedChordIndex]))}</span></strong>
+          <label>Duration
+            <select value={selectedChord.beats} onChange={(event) => updateChord(selectedChord.id, { beats: Number(event.target.value) })}>
+              {[0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8].map((beats) => <option key={beats} value={beats}>{beats} beats</option>)}
+            </select>
+          </label>
+          <label>Inversion
+            <select value={selectedChord.inversion} onChange={(event) => updateChord(selectedChord.id, { inversion: Number(event.target.value) })}>
+              <option value={0}>Root position</option><option value={1}>1st inversion</option><option value={2}>2nd inversion</option><option value={3}>3rd inversion</option>
+            </select>
+          </label>
+          <label>Voicing
+            <select value={selectedChord.voicing} onChange={(event) => updateChord(selectedChord.id, { voicing: event.target.value as typeof selectedChord.voicing })}>
+              <option value="close">Close</option><option value="open">Open</option><option value="drop2">Drop 2</option><option value="drop3">Drop 3</option>
+            </select>
+          </label>
+          <span className="timeline-chord-editor-actions">
+            <button onClick={() => duplicateAndFocus(selectedChord.id, selectedChord.symbol)}><Copy weight="bold" /> Duplicate</button>
+            <button className="danger" onClick={() => deleteAndFocus(selectedChord.id, selectedChord.symbol, selectedChordIndex)}><Trash weight="bold" /> Delete</button>
+          </span>
+        </section>
+      )}
     </section>
   );
 }

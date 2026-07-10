@@ -8,7 +8,8 @@ import {
   resolveChordMidiNotes,
 } from "@/lib/audio/engine";
 import type { AudioQuality, AudioSettings, InstrumentId, StudioProject, VoiceTrack } from "@/lib/music/types";
-import { getNoteTuning } from "@/lib/music/tuning";
+import { getNoteTuning, parseTuningNote } from "@/lib/music/tuning";
+import { contextAtBeat } from "@/lib/music/regions";
 
 const MIDI_PROGRAMS: Record<InstrumentId, number> = {
   piano: 0,
@@ -51,10 +52,34 @@ const sanitizedFileStem = (name: string) => name
 
 export const projectFileStem = (project: Pick<StudioProject, "name">) => sanitizedFileStem(project.name);
 
-export const serializeProjectJson = (project: StudioProject, pretty = true) => JSON.stringify(project, null, pretty ? 2 : 0);
+export const serializeProjectJson = (project: StudioProject, pretty = true) => {
+  const portableProject = { ...project };
+  delete portableProject.recordings;
+  return JSON.stringify(portableProject, null, pretty ? 2 : 0);
+};
 
 const MELODIC_MIDI_CHANNELS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15] as const;
 const midiChannelForTrack = (index: number) => MELODIC_MIDI_CHANNELS[((index % MELODIC_MIDI_CHANNELS.length) + MELODIC_MIDI_CHANNELS.length) % MELODIC_MIDI_CHANNELS.length];
+
+/**
+ * Pitch bend is a channel-wide MIDI message. Expressive exports therefore must
+ * never wrap around the 15 melodic channels: doing so changes the tuning of a
+ * simultaneous note on the earlier track. The caller gets a clear, actionable
+ * error instead of a subtly corrupt MIDI file.
+ */
+const createExpressiveChannelAllocator = () => {
+  let next = 0;
+  return () => {
+    if (next >= MELODIC_MIDI_CHANNELS.length) {
+      throw new Error(
+        `MIDI export needs more than ${MELODIC_MIDI_CHANNELS.length} independent pitch-bend channels. Reduce simultaneous microtonal voices or export separate files.`,
+      );
+    }
+    const channel = MELODIC_MIDI_CHANNELS[next];
+    next += 1;
+    return channel;
+  };
+};
 
 const configurePitchBendRange = (track: Track) => {
   // Registered Parameter 0,0: pitch bend sensitivity = 2 semitones.
@@ -97,6 +122,7 @@ export const createMidiBytes = (project: StudioProject, audio?: AudioSettings) =
   const ppq = midi.header.ppq;
 
   const expressiveTuning = project.context.temperament !== "12-tet" || Math.abs(project.context.concertPitch - 440) > 0.001;
+  const allocateExpressiveChannel = expressiveTuning ? createExpressiveChannelAllocator() : null;
   let harmonyTrackCount = 1;
   if (expressiveTuning) {
     const lanes = new Map<string, Track>();
@@ -108,7 +134,7 @@ export const createMidiBytes = (project: StudioProject, audio?: AudioSettings) =
         if (!lane) {
           lane = midi.addTrack();
           lane.name = `${event.instrument} harmony ${laneIndex + 1}`;
-          lane.channel = midiChannelForTrack(lanes.size);
+          lane.channel = allocateExpressiveChannel!();
           lane.instrument.number = MIDI_PROGRAMS[event.instrument];
           configurePitchBendRange(lane);
           lanes.set(laneKey, lane);
@@ -168,23 +194,50 @@ export const createMidiBytes = (project: StudioProject, audio?: AudioSettings) =
   }
 
   selectAudibleTracks(project).forEach((voiceTrack, index) => {
-    const track = midi.addTrack();
-    track.name = voiceTrack.name;
-    track.channel = midiChannelForTrack(harmonyTrackCount + index);
-    track.instrument.number = MIDI_PROGRAMS[voiceTrack.instrument];
-    if (expressiveTuning) configurePitchBendRange(track);
-    for (const timedNote of voiceTrack.notes) {
-      if (timedNote.duration <= 0) continue;
-      const ticks = Math.max(0, Math.round(timedNote.start * ppq));
-      const durationTicks = Math.max(1, Math.round(timedNote.duration * ppq));
-      const tuned = getNoteTuning(timedNote.note, project.context);
-      if (tuned) {
-        addTunedMidiNote(track, tuned.frequency, ticks, durationTicks, clamp(timedNote.velocity, 0.01, 1));
-      } else {
+    if (!expressiveTuning) {
+      const track = midi.addTrack();
+      track.name = voiceTrack.name;
+      track.channel = midiChannelForTrack(harmonyTrackCount + index);
+      track.instrument.number = MIDI_PROGRAMS[voiceTrack.instrument];
+      for (const timedNote of voiceTrack.notes) {
+        if (timedNote.duration <= 0) continue;
+        const ticks = Math.max(0, Math.round(timedNote.start * ppq));
+        const durationTicks = Math.max(1, Math.round(timedNote.duration * ppq));
         const note = Note.midi(timedNote.note);
         if (note === null) continue;
         track.addNote({ midi: clamp(Math.round(note), 0, 127), ticks, durationTicks, velocity: clamp(timedNote.velocity, 0.01, 1) });
       }
+      return;
+    }
+
+    // Partition overlapping notes into independent channels. A channel can only
+    // carry one pitch bend at a time, while consecutive notes can safely reuse it.
+    const lanes: Array<{ track: Track; endTicks: number }> = [];
+    const sortedNotes = [...voiceTrack.notes]
+      .filter((note) => note.duration > 0)
+      .sort((left, right) => left.start - right.start || left.id.localeCompare(right.id));
+    for (const timedNote of sortedNotes) {
+      const ticks = Math.max(0, Math.round(timedNote.start * ppq));
+      const durationTicks = Math.max(1, Math.round(timedNote.duration * ppq));
+      let lane = lanes.find((candidate) => candidate.endTicks <= ticks);
+      if (!lane) {
+        const track = midi.addTrack();
+        track.name = lanes.length === 0 ? voiceTrack.name : `${voiceTrack.name} ${lanes.length + 1}`;
+        track.channel = allocateExpressiveChannel!();
+        track.instrument.number = MIDI_PROGRAMS[voiceTrack.instrument];
+        configurePitchBendRange(track);
+        lane = { track, endTicks: ticks };
+        lanes.push(lane);
+      }
+      const tuned = getNoteTuning(timedNote.note, contextAtBeat(project, timedNote.start));
+      if (tuned) {
+        addTunedMidiNote(lane.track, tuned.frequency, ticks, durationTicks, clamp(timedNote.velocity, 0.01, 1));
+      } else {
+        const note = Note.midi(timedNote.note);
+        if (note === null) continue;
+        lane.track.addNote({ midi: clamp(Math.round(note), 0, 127), ticks, durationTicks, velocity: clamp(timedNote.velocity, 0.01, 1) });
+      }
+      lane.endTicks = ticks + durationTicks;
     }
   });
 
@@ -201,20 +254,31 @@ const PITCHES_SHARP = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#
 const PITCHES_FLAT = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
 
 const parsePitchName = (name: string): XmlPitch | null => {
-  const match = name.trim().match(/^([A-Ga-g])((?:#{1,2}|b{1,2})?)(-?\d+)$/);
-  if (!match) return null;
-  const accidental = match[2];
+  const parsed = parseTuningNote(name);
+  if (!parsed) return null;
+  const accidental = parsed.accidentals;
+  let alter = 0;
+  for (const value of accidental) {
+    if (value === "#") alter += 1;
+    if (value === "b") alter -= 1;
+    if (value === "^") alter += 0.5;
+    if (value === "v") alter -= 0.5;
+  }
   return {
-    step: match[1].toUpperCase(),
-    alter: accidental.startsWith("#") ? accidental.length : accidental.startsWith("b") ? -accidental.length : 0,
-    octave: Number(match[3]),
+    step: parsed.letter,
+    alter,
+    octave: parsed.octave,
   };
 };
 
 const pitchFromMidi = (midi: number, preferFlats: boolean): XmlPitch => {
-  const rounded = Math.round(midi);
-  const pitchClass = (preferFlats ? PITCHES_FLAT : PITCHES_SHARP)[((rounded % 12) + 12) % 12];
-  return parsePitchName(`${pitchClass}${Math.floor(rounded / 12) - 1}`)!;
+  // MusicXML supports fractional <alter> values. Keeping the fractional MIDI
+  // coordinate is essential for 24-TET instead of silently rounding it away.
+  const semitone = Math.floor(midi);
+  const fractionalAlter = midi - semitone;
+  const pitchClass = (preferFlats ? PITCHES_FLAT : PITCHES_SHARP)[((semitone % 12) + 12) % 12];
+  const pitch = parsePitchName(`${pitchClass}${Math.floor(semitone / 12) - 1}`)!;
+  return { ...pitch, alter: pitch.alter + fractionalAlter };
 };
 
 const pitchXml = (pitch: XmlPitch) => [
@@ -245,15 +309,15 @@ const noteTypeXml = (beats: number) => {
   return `<type>${nearest[1]}</type>${nearest[2] ? "<dot/>" : ""}`;
 };
 
-const restXml = (beats: number) => {
+const restXml = (beats: number, voice = 1) => {
   if (beats <= 0) return "";
-  return `<note><rest/><duration>${Math.max(1, Math.round(beats * DIVISIONS))}</duration><voice>1</voice>${noteTypeXml(beats)}</note>`;
+  return `<note><rest/><duration>${Math.max(1, Math.round(beats * DIVISIONS))}</duration><voice>${voice}</voice>${noteTypeXml(beats)}</note>`;
 };
 
 const noteXml = (
   pitch: XmlPitch,
   beats: number,
-  options: { chord?: boolean; tieStart?: boolean; tieStop?: boolean; velocity?: number } = {},
+  options: { chord?: boolean; tieStart?: boolean; tieStop?: boolean; velocity?: number; voice?: number } = {},
 ) => {
   const ties = `${options.tieStop ? '<tie type="stop"/>' : ""}${options.tieStart ? '<tie type="start"/>' : ""}`;
   const notationTies = `${options.tieStop ? '<tied type="stop"/>' : ""}${options.tieStart ? '<tied type="start"/>' : ""}`;
@@ -263,7 +327,7 @@ const noteXml = (
     pitchXml(pitch),
     `<duration>${Math.max(1, Math.round(beats * DIVISIONS))}</duration>`,
     ties,
-    "<voice>1</voice>",
+    `<voice>${options.voice ?? 1}</voice>`,
     noteTypeXml(beats),
     notationTies ? `<notations>${notationTies}</notations>` : "",
     options.velocity === undefined ? "" : `<sound dynamics="${Math.round(clamp(options.velocity, 0, 1) * 100)}"/>`,
@@ -451,6 +515,27 @@ const voiceSegmentsForMeasure = (track: VoiceTrack, measureStart: number, measur
   return segments.sort((left, right) => left.start - right.start || left.pitch.step.localeCompare(right.pitch.step));
 };
 
+/**
+ * MusicXML advances one cursor per <voice>. Previously, a note that began
+ * before the preceding note ended was dropped. Interval partitioning preserves
+ * every independent line and lets us rewind with <backup> between voices.
+ */
+const partitionVoiceSegments = (segments: VoiceSegment[]) => {
+  const lanes: VoiceSegment[][] = [];
+  const laneEnds: number[] = [];
+  for (const segment of segments) {
+    const laneIndex = laneEnds.findIndex((end) => end <= segment.start);
+    if (laneIndex === -1) {
+      lanes.push([segment]);
+      laneEnds.push(segment.end);
+    } else {
+      lanes[laneIndex].push(segment);
+      laneEnds[laneIndex] = segment.end;
+    }
+  }
+  return lanes;
+};
+
 const renderVoicePart = (
   project: StudioProject,
   track: VoiceTrack,
@@ -465,22 +550,25 @@ const renderVoicePart = (
     const segments = voiceSegmentsForMeasure(track, measureStart, measureEnd);
     const contents: string[] = [];
     if (measureIndex === 0) contents.push(firstMeasureAttributes(project, track.role === "bass" ? "bass" : "treble"));
-    let cursor = measureStart;
-    let previousStart = Number.NaN;
-    for (const segment of segments) {
-      const sameOnset = segment.start === previousStart;
-      if (!sameOnset && segment.start > cursor) contents.push(restXml(segment.start - cursor));
-      if (segment.start < cursor && !sameOnset) continue;
-      contents.push(noteXml(segment.pitch, segment.end - segment.start, {
-        chord: sameOnset,
-        tieStart: segment.tieStart,
-        tieStop: segment.tieStop,
-        velocity: segment.velocity,
-      }));
-      previousStart = segment.start;
-      cursor = Math.max(cursor, segment.end);
-    }
-    if (cursor < measureEnd) contents.push(restXml(measureEnd - cursor));
+    const lanes = partitionVoiceSegments(segments);
+    // A silent measure still needs a rhythm-bearing voice.
+    if (lanes.length === 0) lanes.push([]);
+    lanes.forEach((lane, laneIndex) => {
+      if (laneIndex > 0) contents.push(`<backup><duration>${Math.round(measureBeats * DIVISIONS)}</duration></backup>`);
+      const voice = laneIndex + 1;
+      let cursor = measureStart;
+      for (const segment of lane) {
+        if (segment.start > cursor) contents.push(restXml(segment.start - cursor, voice));
+        contents.push(noteXml(segment.pitch, segment.end - segment.start, {
+          tieStart: segment.tieStart,
+          tieStop: segment.tieStop,
+          velocity: segment.velocity,
+          voice,
+        }));
+        cursor = segment.end;
+      }
+      if (cursor < measureEnd) contents.push(restXml(measureEnd - cursor, voice));
+    });
     measures.push(`<measure number="${measureIndex + 1}">${contents.join("")}</measure>`);
   }
   return `<part id="P${partIndex}">${measures.join("")}</part>`;

@@ -62,6 +62,7 @@ export function Studio() {
   const [midiConnected, setMidiConnected] = useState(false);
   const [exploredSymbol, setExploredSymbol] = useState<string | null>(null);
   const [voiceReport, setVoiceReport] = useState<VoiceLeadingResult | null>(null);
+  const lastTimelineSelection = useRef(project.selectedChordId);
   const midiSustainChannels = useRef(new Set<number>());
   const midiDeferredReleases = useRef(new Map<number, Set<number>>());
   const midiPitchBends = useRef(new Map<number, number>());
@@ -106,8 +107,8 @@ export function Studio() {
   );
   const selectedChordEvent = project.chords.find((chord) => chord.id === project.selectedChordId) ?? null;
   const analysis = useMemo(
-    () => selectedChordEvent || exploredSymbol
-      ? analyzeChord(selectedChordEvent?.symbol ?? exploredSymbol!, displayContext)
+    () => exploredSymbol || selectedChordEvent
+      ? analyzeChord(exploredSymbol ?? selectedChordEvent!.symbol, displayContext)
       : null,
     [displayContext, exploredSymbol, selectedChordEvent],
   );
@@ -129,6 +130,14 @@ export function Studio() {
     setToast({ message, kind });
     window.setTimeout(() => setToast(null), 3600);
   }, []);
+
+  // Exploring the tonal map is independent from editing the timeline. Moving
+  // the timeline selection deliberately returns the inspector to that chord.
+  useEffect(() => {
+    if (lastTimelineSelection.current === project.selectedChordId) return;
+    lastTimelineSelection.current = project.selectedChordId;
+    setExploredSymbol(null);
+  }, [project.selectedChordId]);
 
   useEffect(() => {
     void audioEngine.preload();
@@ -154,9 +163,12 @@ export function Studio() {
     audioEngine.stop();
     void midiInput.disconnect();
     void micRecorder.disarm().catch(() => undefined);
+    if (recordingUrl) URL.revokeObjectURL(recordingUrl);
+    setRecording(false);
     setMidiConnected(false);
     setExploredSymbol(null);
-  }, [project.id]);
+    setVoiceReport(null);
+  }, [project.id, recordingUrl, setRecording]);
 
   useEffect(() => {
     if (activePlaybackStructure.current === playbackStructure) return;
@@ -256,6 +268,11 @@ export function Studio() {
     }
   }, [previewChord, project.chords, selectChord]);
 
+  const handleExploreSymbol = useCallback((symbol: string) => {
+    setExploredSymbol(symbol);
+    void previewChord(symbol);
+  }, [previewChord]);
+
   const insertNoteAtPlayhead = useCallback((note: string) => {
     const melody = project.tracks.find((track) => track.role === "melody") ?? project.tracks[0];
     const timedNote = {
@@ -294,7 +311,7 @@ export function Studio() {
     let insertionIndex = project.chords.length;
     for (let index = 0; index < project.chords.length; index += 1) {
       cursor += Math.max(0.0625, project.chords[index].beats);
-      if (beat < cursor) {
+      if (beat <= cursor) {
         insertionIndex = index + 1;
         break;
       }
@@ -302,6 +319,18 @@ export function Studio() {
     addChord(symbol, insertionIndex);
     notify(`${symbol} inserted after the playhead position.`);
   }, [addChord, notify, project.chords]);
+
+  const insertChordAfterSelected = useCallback((symbol: string) => {
+    const current = useStudioStore.getState().project;
+    const selectedIndex = current.chords.findIndex((chord) => chord.id === current.selectedChordId);
+    if (selectedIndex >= 0) {
+      addChord(symbol, selectedIndex + 1);
+      notify(`${symbol} inserted after ${current.chords[selectedIndex].symbol}.`);
+      return;
+    }
+    addChord(symbol);
+    notify(`${symbol} appended to the timeline.`);
+  }, [addChord, notify]);
 
   const generateVoices = useCallback(() => {
     const targets = project.tracks
@@ -468,7 +497,9 @@ export function Studio() {
   }, [enableAudio, notify, project, setTracks]);
 
   const downloadJson = useCallback(() => {
-    const blob = new Blob([JSON.stringify(project, null, 2)], { type: "application/json" });
+    const portableProject = { ...project };
+    delete portableProject.recordings;
+    const blob = new Blob([JSON.stringify(portableProject, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -486,7 +517,11 @@ export function Studio() {
       const exports = await import("@/lib/export/project-export");
       if (format === "json") exports.downloadProjectJson(project);
       if (format === "midi") exports.downloadMidi(project, audio);
-      if (format === "musicxml") exports.downloadMusicXml(project);
+       if (format === "musicxml") exports.downloadMusicXml(project);
+       if (format === "archive") {
+         const archive = await (await import("@/lib/project-archive")).serializeProjectArchive(project);
+         exports.downloadExport(archive, `${safeFileName(project.name)}.harmonai.json`, "application/json;charset=utf-8");
+       }
       if (format === "wav") await exports.downloadWav(project, { audio, quality: audio.quality, masterGain: audio.masterVolume, onProgress: setExportProgress, signal: controller?.signal });
       const capture = document.querySelector<HTMLElement>(".studio-canvas");
       if (format === "png" && capture) {
@@ -532,6 +567,7 @@ export function Studio() {
             analysis={analysis}
             suggestions={displayedSuggestions}
             onSelectSymbol={handleSelectSymbol}
+            onExploreSymbol={handleExploreSymbol}
             onInsertSymbol={insertChordAtPlayhead}
             onPreviewChord={previewChord}
             onPreviewNote={previewNote}
@@ -543,6 +579,7 @@ export function Studio() {
           relatedKeys={relatedKeys}
           localSuggestions={localSuggestions}
           onPreviewChords={previewSequence}
+          onInsertChord={insertChordAfterSelected}
           onGenerateVoices={generateVoices}
           voiceReport={voiceReport}
         />

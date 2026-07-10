@@ -1,4 +1,23 @@
 import type { NextConfig } from "next";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const sourceFingerprint = (directory: string): string[] => readdirSync(directory, { withFileTypes: true })
+  .sort((left, right) => left.name.localeCompare(right.name))
+  .flatMap((entry) => {
+    const path = join(directory, entry.name);
+    return entry.isDirectory()
+      ? sourceFingerprint(path)
+      : entry.isFile() ? [`${path}:${readFileSync(path)}`] : [];
+  });
+
+// A worker registration URL must change with an application release, otherwise
+// a byte-identical public/sw.js never enters the browser update lifecycle.
+const buildRevision = createHash("sha256")
+  .update(sourceFingerprint(join(process.cwd(), "src")).join("\n"))
+  .digest("hex")
+  .slice(0, 16);
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -28,6 +47,9 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  env: {
+    NEXT_PUBLIC_HARMONAI_BUILD_REVISION: buildRevision,
+  },
   async headers() {
     return [
       {

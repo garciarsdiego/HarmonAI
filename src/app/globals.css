@@ -1158,7 +1158,8 @@ button:disabled {
   position: relative;
   display: flex;
   min-width: 82px;
-  max-width: 250px;
+  /* Chords must keep scaling with the ruler on wide workspaces. */
+  max-width: none;
   flex-direction: column;
   justify-content: center;
   gap: 3px;
@@ -1174,8 +1175,63 @@ button:disabled {
   border-color: var(--border-strong);
 }
 
+.chord-drop-indicator {
+  position: absolute;
+  z-index: 6;
+  top: 3px;
+  bottom: 0;
+  width: 2px;
+  background: var(--predominant-ink);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--predominant-bg) 80%, transparent);
+  pointer-events: none;
+  transform: translateX(-1px);
+}
+
+.chord-drop-indicator::before {
+  position: absolute;
+  top: -5px;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--predominant-ink);
+  border-radius: 50%;
+  background: var(--surface);
+  content: "";
+}
+
+.chord-drop-indicator span {
+  position: absolute;
+  top: -28px;
+  left: 7px;
+  padding: 3px 5px;
+  border-radius: 3px;
+  background: var(--predominant-ink);
+  color: var(--surface);
+  font-size: 9px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.analysis-insert-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.analysis-insert-button:hover { background: var(--surface-muted); }
+
 .chord-block.is-selected {
-  min-width: 224px;
+  /* Selection is a visual/editing state, never a change in musical duration. */
   border-color: var(--ink);
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--ink);
@@ -1221,33 +1277,74 @@ button:disabled {
   font-weight: 700;
 }
 
-.chord-block-actions {
-  position: absolute;
-  right: 4px;
-  bottom: 4px;
+.timeline-chord-editor {
   display: flex;
-  gap: 3px;
-}
-
-.chord-block-actions button,
-.chord-block-actions select {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  padding: 0;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 12px;
+  margin: 5px 0 0 74px;
+  padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--surface);
-  font-size: 9px;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
 }
 
-.chord-block-actions select:nth-of-type(1) { width: 34px; }
-.chord-block-actions select:nth-of-type(2) { width: 48px; }
-.chord-block-actions select:nth-of-type(3) { width: 62px; }
+.timeline-chord-editor > strong {
+  margin-right: 4px;
+  color: var(--ink-soft);
+  font-size: 11px;
+}
 
-.chord-block-actions svg {
-  width: 11px;
+.timeline-chord-editor > strong span {
+  font-family: var(--font-mono);
+  color: var(--ink);
+}
+
+.timeline-chord-editor label {
+  display: grid;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 750;
+  text-transform: uppercase;
+}
+
+.timeline-chord-editor select {
+  height: 28px;
+  min-width: 94px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 10px;
+}
+
+.timeline-chord-editor-actions {
+  display: flex;
+  gap: 5px;
+}
+
+.timeline-chord-editor-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.timeline-chord-editor-actions button:hover { background: var(--surface-muted); }
+.timeline-chord-editor-actions button.danger { color: var(--chromatic-ink); border-color: color-mix(in srgb, var(--chromatic-ink) 35%, var(--border)); }
+.timeline-chord-editor-actions svg { width: 13px; }
+
+@media (max-width: 720px) {
+  .timeline-chord-editor { margin-left: 0; }
 }
 
 .empty-track-action {

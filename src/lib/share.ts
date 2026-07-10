@@ -1,8 +1,9 @@
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from "lz-string";
 import { z } from "zod";
+import { PROJECT_SCHEMA_VERSION, PortableProjectSchema as CanonicalPortableProjectSchema } from "@/lib/project-schema";
 import type { StudioProject } from "@/lib/music/types";
 
-export const SHARE_FORMAT_VERSION = 2;
+export const SHARE_FORMAT_VERSION = PROJECT_SCHEMA_VERSION;
 export const MAX_ENCODED_SHARE_LENGTH = 120_000;
 export const MAX_DECOMPRESSED_SHARE_LENGTH = 1_000_000;
 export const MAX_SHARE_CHORDS = 256;
@@ -87,6 +88,7 @@ const MusicalContextSchema = z.object({
 
 export const PortableProjectSchema = z.object({
   id: IdentifierSchema,
+  sourceProjectId: IdentifierSchema.optional(),
   name: z.string().trim().min(1).max(120),
   createdAt: DateSchema,
   updatedAt: DateSchema,
@@ -116,6 +118,12 @@ export const PortableProjectSchema = z.object({
 
 const ShareEnvelopeSchema = z.object({
   version: z.literal(SHARE_FORMAT_VERSION),
+  project: PortableProjectSchema,
+}).strict();
+
+/** Version 2 links remain decodable during the transition to the shared document version. */
+const VersionTwoShareEnvelopeSchema = z.object({
+  version: z.literal(2),
   project: PortableProjectSchema,
 }).strict();
 
@@ -250,7 +258,10 @@ const migrateLegacyProject = (value: unknown): StudioProject | null => {
 };
 
 const portableSnapshot = (project: StudioProject) => ({
-  id: project.id,
+  // A shared copy should retain its original lineage rather than exposing the
+  // transient local ID generated when it was imported into this browser.
+  id: project.sourceProjectId ?? project.id,
+  sourceProjectId: project.sourceProjectId,
   name: project.name,
   createdAt: project.createdAt,
   updatedAt: project.updatedAt,
@@ -263,9 +274,13 @@ const portableSnapshot = (project: StudioProject) => ({
 });
 
 export const encodeProject = (project: StudioProject) => {
+  const snapshot = portableSnapshot(project);
+  // Keep the share-specific size limits, but make the canonical document the
+  // authoritative domain contract for project content.
+  CanonicalPortableProjectSchema.parse(snapshot);
   const envelope = ShareEnvelopeSchema.parse({
     version: SHARE_FORMAT_VERSION,
-    project: portableSnapshot(project),
+    project: snapshot,
   });
   const encoded = compressToEncodedURIComponent(JSON.stringify(envelope));
   if (encoded.length > MAX_ENCODED_SHARE_LENGTH) {
@@ -281,9 +296,13 @@ export const decodeProject = (encoded: string): StudioProject | null => {
     if (!raw || raw.length > MAX_DECOMPRESSED_SHARE_LENGTH) return null;
     const candidate: unknown = JSON.parse(raw);
     const current = ShareEnvelopeSchema.safeParse(candidate);
-    if (current.success) return current.data.project;
+    if (current.success && CanonicalPortableProjectSchema.safeParse(current.data.project).success) return current.data.project as StudioProject;
     if (candidate && typeof candidate === "object" && "version" in candidate) {
       const versioned = candidate as { version?: unknown; project?: unknown };
+      const versionTwo = VersionTwoShareEnvelopeSchema.safeParse(candidate);
+      if (versionTwo.success && CanonicalPortableProjectSchema.safeParse(versionTwo.data.project).success) {
+        return versionTwo.data.project as StudioProject;
+      }
       if (versioned.version === 1) return migrateLegacyProject(versioned.project);
       return null;
     }

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { NextResponse } from "next/server";
@@ -88,20 +89,66 @@ const buckets = new Map<string, { count: number; resetAt: number }>();
 const suggestionCache = new Map<string, { expiresAt: number; model: string; suggestions: ReturnType<typeof normalizeModelSuggestions> }>();
 const CACHE_TTL_MS = 5 * 60_000;
 const MAX_CACHE_ENTRIES = 128;
+const MAX_REQUEST_BYTES = 256 * 1024;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 10;
 
-const allowRequest = (identifier: string) => {
+class PayloadTooLargeError extends Error {}
+
+const noStoreJson = (body: Record<string, string>, status: number, headers?: HeadersInit) => NextResponse.json(body, {
+  status,
+  headers: { "Cache-Control": "no-store", ...headers },
+});
+
+const readJsonBody = async (request: Request): Promise<unknown> => {
+  const declaredLength = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_REQUEST_BYTES) {
+    throw new PayloadTooLargeError();
+  }
+  if (!request.body) throw new SyntaxError("Request body is required.");
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_REQUEST_BYTES) {
+        await reader.cancel();
+        throw new PayloadTooLargeError();
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(bytes));
+};
+
+const consumeRateLimit = (identifier: string) => {
   const now = Date.now();
   if (buckets.size > 1_000) {
     for (const [key, value] of buckets) if (value.resetAt < now) buckets.delete(key);
   }
   const bucket = buckets.get(identifier);
   if (!bucket || bucket.resetAt < now) {
-    buckets.set(identifier, { count: 1, resetAt: now + 60_000 });
-    return true;
+    buckets.set(identifier, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+    return { allowed: true, retryAfterSeconds: 0 };
   }
-  if (bucket.count >= 10) return false;
+  if (bucket.count >= RATE_LIMIT_MAX_REQUESTS) {
+    return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((bucket.resetAt - now) / 1_000)) };
+  }
   bucket.count += 1;
-  return true;
+  return { allowed: true, retryAfterSeconds: 0 };
 };
 
 const suggestionCacheKey = (body: z.infer<typeof RequestSchema>) => createHash("sha256")
@@ -121,22 +168,56 @@ const suggestionCacheKey = (body: z.infer<typeof RequestSchema>) => createHash("
   }))
   .digest("hex");
 
+const firstValidIp = (value: string | null) => value
+  ?.split(",")
+  .map((candidate) => candidate.trim())
+  .find((candidate) => isIP(candidate) !== 0) ?? null;
+
+const trustedClientIp = (request: Request) => {
+  // These providers overwrite their platform-specific headers before forwarding requests.
+  if (process.env.VERCEL === "1") {
+    const ip = firstValidIp(request.headers.get("x-vercel-forwarded-for"));
+    if (ip) return ip;
+  }
+  if (process.env.CF_PAGES === "1" || process.env.CLOUDFLARE === "1") {
+    const ip = firstValidIp(request.headers.get("cf-connecting-ip"));
+    if (ip) return ip;
+  }
+  // Self-hosted deployments must opt in only after their proxy strips client supplied headers.
+  if (process.env.TRUST_PROXY_HEADERS === "true") {
+    return firstValidIp(request.headers.get("x-forwarded-for"));
+  }
+  return null;
+};
+
 const safeIdentifier = (request: Request) => {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  return createHash("sha256").update(`harmonic-desk:${forwarded}`).digest("hex").slice(0, 32);
+  const clientIp = trustedClientIp(request) ?? "anonymous";
+  return createHash("sha256").update(`harmonai-suggestions:${clientIp}`).digest("hex").slice(0, 32);
 };
 
 export async function POST(request: Request) {
-  if (!process.env.OPENAI_API_KEY) {
-    return NextResponse.json({ error: "AI suggestions are not configured. Theory suggestions remain available." }, { status: 503 });
-  }
-
   const identifier = safeIdentifier(request);
   let body: z.infer<typeof RequestSchema>;
   try {
-    body = RequestSchema.parse(await request.json());
-  } catch {
-    return NextResponse.json({ error: "The suggestion request is invalid." }, { status: 400 });
+    body = RequestSchema.parse(await readJsonBody(request));
+  } catch (error) {
+    if (error instanceof PayloadTooLargeError) {
+      return noStoreJson({ error: "The suggestion request is too large." }, 413);
+    }
+    return noStoreJson({ error: "The suggestion request is invalid." }, 400);
+  }
+
+  const limit = consumeRateLimit(identifier);
+  if (!limit.allowed) {
+    return noStoreJson(
+      { error: "Too many suggestion requests. Try again in one minute." },
+      429,
+      { "Retry-After": String(limit.retryAfterSeconds) },
+    );
+  }
+
+  if (!process.env.OPENAI_API_KEY) {
+    return noStoreJson({ error: "AI suggestions are not configured. Theory suggestions remain available." }, 503);
   }
 
   const cacheKey = suggestionCacheKey(body);
@@ -148,9 +229,6 @@ export async function POST(request: Request) {
     );
   }
   if (cached) suggestionCache.delete(cacheKey);
-  if (!allowRequest(identifier)) {
-    return NextResponse.json({ error: "Too many suggestion requests. Try again in one minute." }, { status: 429 });
-  }
 
   const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 20_000, maxRetries: 1 });
   const model = process.env.OPENAI_MODEL || "gpt-5.5";
@@ -182,14 +260,16 @@ export async function POST(request: Request) {
 
     const parsed = response.output_parsed;
     if (!parsed) {
-      return NextResponse.json({ error: "The model did not return usable suggestions." }, { status: 502 });
+      return noStoreJson({ error: "The model did not return usable suggestions." }, 502);
     }
 
     const suggestions = normalizeModelSuggestions(parsed.suggestions, {
       goal: body.goal,
       projectChords: body.project.chords.map((chord) => chord.symbol),
     });
-    suggestionCache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, model, suggestions });
+    const now = Date.now();
+    for (const [key, value] of suggestionCache) if (value.expiresAt <= now) suggestionCache.delete(key);
+    suggestionCache.set(cacheKey, { expiresAt: now + CACHE_TTL_MS, model, suggestions });
     while (suggestionCache.size > MAX_CACHE_ENTRIES) {
       const oldestKey = suggestionCache.keys().next().value as string | undefined;
       if (!oldestKey) break;
@@ -207,6 +287,6 @@ export async function POST(request: Request) {
       : status === 429
         ? "The OpenAI request limit was reached. Theory suggestions remain available."
         : "AI suggestions are temporarily unavailable. Theory suggestions remain available.";
-    return NextResponse.json({ error: message }, { status: status && status >= 400 && status < 600 ? status : 500 });
+    return noStoreJson({ error: message }, status && status >= 400 && status < 600 ? status : 500);
   }
 }

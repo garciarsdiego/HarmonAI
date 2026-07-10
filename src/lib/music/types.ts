@@ -107,6 +107,8 @@ export interface MusicalContext {
 
 export interface StudioProject {
   id: string;
+  /** Original project identity retained after a file or share-link import. */
+  sourceProjectId?: string;
   name: string;
   createdAt: string;
   updatedAt: string;

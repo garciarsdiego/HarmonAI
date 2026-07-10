@@ -1,8 +1,9 @@
 "use client";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import { createDefaultProject, DEFAULT_AUDIO_SETTINGS, makeChord } from "@/lib/music/catalog";
+import { normalizeMusicalContext, validateStudioProject } from "@/lib/project-schema";
 import type {
   AudioSettings,
   ChordEvent,
@@ -14,6 +15,7 @@ import type {
   VoiceTrack,
 } from "@/lib/music/types";
 import { createId } from "@/lib/music/types";
+import { studioStateStorage } from "@/lib/storage/studio-state-storage";
 
 const DEFAULT_VIEW: ViewSettings = {
   activeVisualizer: "circle",
@@ -29,6 +31,8 @@ const DEFAULT_VIEW: ViewSettings = {
 type ProjectUpdater = (project: StudioProject) => StudioProject;
 type ComparisonSlot = "a" | "b";
 type LibraryTab = "progressions" | "projects" | "history";
+
+const PERSISTENCE_VERSION = 2;
 
 interface StudioState {
   project: StudioProject;
@@ -60,7 +64,7 @@ interface StudioState {
   loadProject: (id: string) => void;
   deleteProject: (id: string) => void;
   restoreDeletedProject: () => void;
-  importProject: (project: StudioProject) => void;
+  importProject: (project: StudioProject, options?: { includeRecordings?: boolean }) => void;
   captureComparison: (slot: ComparisonSlot) => void;
   activateComparison: (slot: ComparisonSlot) => void;
   clearComparisons: () => void;
@@ -96,7 +100,54 @@ interface StudioState {
 
 const stamp = (project: StudioProject): StudioProject => ({ ...project, updatedAt: new Date().toISOString() });
 
-const snapshot = (project: StudioProject) => JSON.parse(JSON.stringify(project)) as StudioProject;
+const snapshot = (project: StudioProject) =>
+  typeof structuredClone === "function"
+    ? structuredClone(project)
+    : JSON.parse(JSON.stringify(project)) as StudioProject;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const clamp = (value: unknown, fallback: number, minimum: number, maximum: number) =>
+  typeof value === "number" && Number.isFinite(value) ? Math.min(maximum, Math.max(minimum, value)) : fallback;
+
+/** Repairs browser-persisted state before it reaches client components. */
+const migratePersistedStudioState = (persisted: unknown) => {
+  const source = isRecord(persisted) ? persisted : {};
+  const validatedProject = validateStudioProject(source.project);
+  const project = validatedProject.success ? validatedProject.data as StudioProject : createDefaultProject();
+  const projects = Array.isArray(source.projects)
+    ? source.projects
+      .map((candidate) => validateStudioProject(candidate))
+      .filter((candidate): candidate is ReturnType<typeof validateStudioProject> & { success: true } => candidate.success)
+      .map((candidate) => candidate.data as StudioProject)
+      .slice(0, 30)
+    : [];
+  const rawAudio = isRecord(source.audio) ? source.audio : {};
+  const rawChannels = isRecord(rawAudio.channels) ? rawAudio.channels : {};
+  const channels = Object.fromEntries(Object.entries(DEFAULT_AUDIO_SETTINGS.channels).map(([instrument, fallback]) => {
+    const candidate = isRecord(rawChannels[instrument]) ? rawChannels[instrument] : {};
+    return [instrument, {
+      ...fallback,
+      enabled: typeof candidate.enabled === "boolean" ? candidate.enabled : fallback.enabled,
+      volume: clamp(candidate.volume, fallback.volume, 0, 1),
+      pan: clamp(candidate.pan, fallback.pan, -1, 1),
+    }];
+  })) as AudioSettings["channels"];
+  const audio: AudioSettings = {
+    ...DEFAULT_AUDIO_SETTINGS,
+    quality: rawAudio.quality === "studio" ? "studio" : "standard",
+    masterVolume: clamp(rawAudio.masterVolume, DEFAULT_AUDIO_SETTINGS.masterVolume, 0, 1),
+    metronome: typeof rawAudio.metronome === "boolean" ? rawAudio.metronome : DEFAULT_AUDIO_SETTINGS.metronome,
+    countIn: typeof rawAudio.countIn === "boolean" ? rawAudio.countIn : DEFAULT_AUDIO_SETTINGS.countIn,
+    harmonyPattern: ["block", "pulse", "arpeggio-up", "arpeggio-down", "arpeggio-up-down"].includes(String(rawAudio.harmonyPattern))
+      ? rawAudio.harmonyPattern as AudioSettings["harmonyPattern"]
+      : DEFAULT_AUDIO_SETTINGS.harmonyPattern,
+    patternRate: clamp(rawAudio.patternRate, DEFAULT_AUDIO_SETTINGS.patternRate, 0.125, 4),
+    channels,
+  };
+  return { project, projects, audio };
+};
 
 export const useStudioStore = create<StudioState>()(
   persist(
@@ -124,7 +175,12 @@ export const useStudioStore = create<StudioState>()(
 
       commitProject: (updater) => {
         const current = get().project;
-        const next = stamp(updater(snapshot(current)));
+        const candidate = updater(snapshot(current));
+        const validated = validateStudioProject(candidate);
+        // Store actions are a domain boundary too: UI attributes can be
+        // bypassed by hydration, pasted values, and programmatic callers.
+        if (!validated.success) return;
+        const next = stamp(validated.data as StudioProject);
         set((state) => ({
           project: next,
           past: [...state.past.slice(-49), snapshot(current)],
@@ -135,7 +191,7 @@ export const useStudioStore = create<StudioState>()(
 
       updateContext: (patch) => get().commitProject((project) => ({
         ...project,
-        context: { ...project.context, ...patch },
+        context: normalizeMusicalContext(project.context, patch),
       })),
 
       renameProject: (name) => get().commitProject((project) => ({ ...project, name: name.trim() || "Untitled harmony" })),
@@ -170,6 +226,7 @@ export const useStudioStore = create<StudioState>()(
         const duplicate = {
           ...current,
           id: createId("project"),
+          sourceProjectId: current.sourceProjectId ?? current.id,
           name: `${current.name} copy`,
           createdAt: now,
           updatedAt: now,
@@ -186,7 +243,21 @@ export const useStudioStore = create<StudioState>()(
 
       loadProject: (id) => {
         const found = get().projects.find((project) => project.id === id);
-        if (found) set({ project: snapshot(found), past: [], future: [], playhead: 0, isPlaying: false, comparisonSlots: { a: null, b: null }, activeComparison: null });
+        const validated = found && validateStudioProject(found);
+        if (validated && validated.success) {
+          set({
+            project: snapshot(validated.data as StudioProject),
+            past: [],
+            future: [],
+            suggestions: [],
+            suggestionsLoading: false,
+            suggestionsError: null,
+            playhead: 0,
+            isPlaying: false,
+            comparisonSlots: { a: null, b: null },
+            activeComparison: null,
+          });
+        }
       },
 
       deleteProject: (id) => set((state) => ({
@@ -199,8 +270,18 @@ export const useStudioStore = create<StudioState>()(
         lastDeletedProject: null,
       }) : state),
 
-      importProject: (project) => {
-        const imported = stamp({ ...project, id: project.id || createId("project") });
+      importProject: (project, options = {}) => {
+        const validated = validateStudioProject(project);
+        if (!validated.success) return;
+        const portable = { ...validated.data, recordings: options.includeRecordings ? validated.data.recordings : undefined };
+        const now = new Date().toISOString();
+        const imported: StudioProject = {
+          ...portable,
+          id: createId("project"),
+          sourceProjectId: portable.sourceProjectId ?? portable.id,
+          createdAt: now,
+          updatedAt: now,
+        } as StudioProject;
         set((state) => ({
           project: imported,
           projects: [imported, ...state.projects.filter((item) => item.id !== imported.id)].slice(0, 30),
@@ -297,7 +378,11 @@ export const useStudioStore = create<StudioState>()(
         return { ...project, chords };
       }),
 
-      selectChord: (id) => set((state) => ({ project: { ...state.project, selectedChordId: id } })),
+      selectChord: (id) => set((state) => (
+        id === null || state.project.chords.some((chord) => chord.id === id)
+          ? { project: { ...state.project, selectedChordId: id } }
+          : state
+      )),
 
       setTracks: (tracks) => get().commitProject((project) => ({ ...project, tracks })),
 
@@ -375,6 +460,9 @@ export const useStudioStore = create<StudioState>()(
     }),
     {
       name: "harmonic-desk-v1",
+      version: PERSISTENCE_VERSION,
+      migrate: (persisted) => migratePersistedStudioState(persisted),
+      storage: createJSONStorage(() => studioStateStorage),
       partialize: (state) => ({
         project: state.project,
         projects: state.projects,

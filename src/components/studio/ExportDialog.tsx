@@ -10,7 +10,7 @@ import {
 } from "@phosphor-icons/react";
 import { Modal } from "./Modal";
 
-export type ExportFormat = "midi" | "wav" | "musicxml" | "pdf" | "png" | "json";
+export type ExportFormat = "midi" | "wav" | "musicxml" | "pdf" | "png" | "json" | "archive";
 
 const formats: Array<{ id: ExportFormat; label: string; detail: string; icon: typeof MusicNote }> = [
   { id: "midi", label: "MIDI", detail: "Tempo, chord notes, melody, voices, and bass", icon: MusicNote },
@@ -18,7 +18,8 @@ const formats: Array<{ id: ExportFormat; label: string; detail: string; icon: ty
   { id: "musicxml", label: "MusicXML", detail: "Chord symbols, notation, and separate voices", icon: FileCode },
   { id: "pdf", label: "PDF chord sheet", detail: "Print-ready project summary and notation", icon: FilePdf },
   { id: "png", label: "PNG snapshot", detail: "High-resolution workspace capture", icon: FileImage },
-  { id: "json", label: "Project file", detail: "Complete editable backup for HarmonAI", icon: FileText },
+  { id: "archive", label: "Project archive", detail: "Complete editable backup, including recorded takes", icon: FileText },
+  { id: "json", label: "Project file", detail: "Editable project data; recordings stay on this device", icon: FileText },
 ];
 
 export function ExportDialog({ onClose, onExport, busy, progress = null }: {

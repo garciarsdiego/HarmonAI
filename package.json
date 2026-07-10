@@ -1,6 +1,6 @@
 {
   "name": "harmonai",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "An interactive harmony workstation for chord progressions, voice leading, playback, and AI-assisted musical suggestions.",
   "license": "MIT",
   "author": "Diego Garcia",
@@ -15,11 +15,12 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build && node scripts/prepare-standalone.mjs",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "check": "npm run lint && npm run typecheck && npm run test && npm run build"
   },
@@ -42,6 +43,7 @@
   "devDependencies": {
     "@testing-library/jest-dom": "6.9.1",
     "@testing-library/react": "16.3.2",
+    "@vitest/coverage-v8": "4.1.10",
     "@types/node": "24.10.9",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",

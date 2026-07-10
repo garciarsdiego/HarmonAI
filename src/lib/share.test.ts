@@ -28,6 +28,14 @@ describe("versioned project share links", () => {
     expect(decoded?.keyChanges).toEqual(project.keyChanges);
   });
 
+  it("shares an imported project's source identity instead of its transient local ID", () => {
+    const project = { ...createDefaultProject(), id: "local_import_copy", sourceProjectId: "original_shared_project" };
+    const decoded = decodeProject(encodeProject(project));
+
+    expect(decoded?.id).toBe("original_shared_project");
+    expect(decoded?.sourceProjectId).toBe("original_shared_project");
+  });
+
   it("migrates raw and version-one legacy projects with safe defaults", () => {
     const legacy = {
       id: "legacy_project",

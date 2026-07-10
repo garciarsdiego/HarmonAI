@@ -13,6 +13,8 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { MAX_PROJECT_FILE_BYTES, parseStudioProjectJson } from "@/lib/project-import";
+import { deleteRecordingBlob, saveRecordingBlob } from "@/lib/audio/recording-store";
+import type { ArchivedRecordingBlob } from "@/lib/project-archive";
 import type { StudioProject } from "@/lib/music/types";
 import { useStudioStore } from "@/store/useStudioStore";
 import { Modal } from "./Modal";
@@ -38,7 +40,7 @@ export function ProjectBar({ online, onShare, onExport, onSettings }: ProjectBar
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [pendingAction, setPendingAction] = useState<
     | { kind: "new" }
-    | { kind: "import"; project: StudioProject; fileName: string }
+    | { kind: "import"; project: StudioProject; fileName: string; recordingBlobs?: ArchivedRecordingBlob[] }
     | null
   >(null);
   const [fileFeedback, setFileFeedback] = useState<{ kind: "success" | "error"; message: string } | null>(null);
@@ -51,9 +53,21 @@ export function ProjectBar({ online, onShare, onExport, onSettings }: ProjectBar
     else newProject();
   };
 
-  const applyImport = (imported: StudioProject, fileName: string) => {
-    importProject(imported);
-    setFileFeedback({ kind: "success", message: `${fileName} imported.` });
+  const applyImport = (imported: StudioProject, fileName: string, recordingBlobs: ArchivedRecordingBlob[] = []) => {
+    if (recordingBlobs.length === 0) {
+      importProject(imported, { includeRecordings: recordingBlobs.length > 0 });
+      setFileFeedback({ kind: "success", message: `${fileName} imported.` });
+      return Promise.resolve();
+    }
+    return Promise.all(recordingBlobs.map(({ blobKey, blob }) => saveRecordingBlob(blobKey, blob)))
+      .then(() => {
+        importProject(imported, { includeRecordings: true });
+        setFileFeedback({ kind: "success", message: `${fileName} imported with ${recordingBlobs.length} recording${recordingBlobs.length === 1 ? "" : "s"}.` });
+      })
+      .catch(async () => {
+        await Promise.allSettled(recordingBlobs.map(({ blobKey }) => deleteRecordingBlob(blobKey)));
+        setFileFeedback({ kind: "error", message: "The recording data could not be restored." });
+      });
   };
 
   const chooseImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -63,7 +77,7 @@ export function ProjectBar({ online, onShare, onExport, onSettings }: ProjectBar
     setFileFeedback(null);
 
     if (file.size > MAX_PROJECT_FILE_BYTES) {
-      setFileFeedback({ kind: "error", message: "Project files must be 5 MB or smaller." });
+      setFileFeedback({ kind: "error", message: "Project files must be 50 MB or smaller." });
       return;
     }
 
@@ -73,8 +87,8 @@ export function ProjectBar({ online, onShare, onExport, onSettings }: ProjectBar
         setFileFeedback({ kind: "error", message: parsed.error });
         return;
       }
-      if (hasUnsavedWork) setPendingAction({ kind: "import", project: parsed.project, fileName: file.name });
-      else applyImport(parsed.project, file.name);
+      if (hasUnsavedWork) setPendingAction({ kind: "import", project: parsed.project, fileName: file.name, recordingBlobs: parsed.recordingBlobs });
+      else await applyImport(parsed.project, file.name, parsed.recordingBlobs);
     } catch {
       setFileFeedback({ kind: "error", message: "The selected project file could not be read." });
     }
@@ -87,7 +101,7 @@ export function ProjectBar({ online, onShare, onExport, onSettings }: ProjectBar
       newProject();
       setFileFeedback(null);
     } else {
-      applyImport(pendingAction.project, pendingAction.fileName);
+      void applyImport(pendingAction.project, pendingAction.fileName, pendingAction.recordingBlobs);
     }
     setPendingAction(null);
   };
@@ -135,7 +149,7 @@ export function ProjectBar({ online, onShare, onExport, onSettings }: ProjectBar
           ref={fileInputRef}
           className="sr-only"
           type="file"
-          accept=".json,.harmonic.json,application/json"
+          accept=".json,.harmonic.json,.harmonai.json,application/json"
           tabIndex={-1}
           aria-label="Import project file"
           onChange={(event) => void chooseImportFile(event)}
@@ -178,8 +192,8 @@ export function ProjectBar({ online, onShare, onExport, onSettings }: ProjectBar
           </div>
           <div className="modal-actions project-replace-actions">
             <button className="quiet-button" onClick={() => setPendingAction(null)}>Cancel</button>
-            <button className="quiet-button danger" onClick={() => completePendingAction(false)}>Discard changes</button>
-            <button className="primary-button" onClick={() => completePendingAction(true)}>Save &amp; continue</button>
+            <button className="quiet-button danger" onClick={() => void completePendingAction(false)}>Discard changes</button>
+            <button className="primary-button" onClick={() => void completePendingAction(true)}>Save &amp; continue</button>
           </div>
         </Modal>
       )}

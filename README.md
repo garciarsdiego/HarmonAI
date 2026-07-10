@@ -42,6 +42,8 @@ OPENAI_MODEL=gpt-5.5
 
 `OPENAI_API_KEY` is read only by the server route in `src/app/api/suggestions/route.ts`; it is never included in the browser bundle. Without a key, HarmonAI continues to provide local theory suggestions.
 
+For self-hosted deployments behind a reverse proxy, set `TRUST_PROXY_HEADERS=true` only when that proxy removes client-supplied forwarding headers. The suggestions endpoint otherwise ignores those headers for rate limiting.
+
 ## Validation
 
 ```bash
@@ -67,7 +69,7 @@ Configure the optional OpenAI environment variables in the hosting provider. Dep
 
 ## Data and audio policy
 
-Projects and recordings stay in the current browser unless the user exports or shares them. Recordings are not embedded in shared URLs. Included instruments are synthesized and do not redistribute third-party sample libraries.
+Projects and recordings stay in the current browser unless the user exports or shares them. Shared URLs and ordinary JSON project files do not include microphone takes. Use **Project archive** to create a self-contained backup with its recordings; archives can be up to 50 MB when imported. Included instruments are synthesized and do not redistribute third-party sample libraries.
 
 ## License
 

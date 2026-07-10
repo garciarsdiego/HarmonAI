@@ -25,6 +25,7 @@ export function Inspector({
   relatedKeys,
   localSuggestions,
   onPreviewChords,
+  onInsertChord,
   onGenerateVoices,
   voiceReport,
 }: {
@@ -32,6 +33,7 @@ export function Inspector({
   relatedKeys: Array<{ label: string; tonic: string; mode: string }>;
   localSuggestions: HarmonicSuggestion[];
   onPreviewChords: (chords: string[]) => void;
+  onInsertChord: (symbol: string) => void;
   onGenerateVoices: () => void;
   voiceReport?: VoiceLeadingResult | null;
 }) {
@@ -92,7 +94,7 @@ export function Inspector({
         aria-labelledby={`inspector-tab-${view.inspectorTab}`}
         tabIndex={0}
       >
-        {view.inspectorTab === "inspect" && <InspectPanel analysis={analysis} relatedKeys={relatedKeys} />}
+        {view.inspectorTab === "inspect" && <InspectPanel analysis={analysis} relatedKeys={relatedKeys} onInsertChord={onInsertChord} />}
         {view.inspectorTab === "suggest" && (
           <SuggestionPanel localSuggestions={localSuggestions} onPreviewChords={onPreviewChords} />
         )}
@@ -102,9 +104,10 @@ export function Inspector({
   );
 }
 
-function InspectPanel({ analysis, relatedKeys }: {
+function InspectPanel({ analysis, relatedKeys, onInsertChord }: {
   analysis: HarmonicAnalysis | null;
   relatedKeys: Array<{ label: string; tonic: string; mode: string }>;
+  onInsertChord: (symbol: string) => void;
 }) {
   const density = useStudioStore((state) => state.project.context.theoryDensity);
   if (!analysis) {
@@ -127,6 +130,10 @@ function InspectPanel({ analysis, relatedKeys }: {
         </div>
         <span className="degree-display">{analysis.degree ?? "–"}</span>
       </section>
+
+      <button className="analysis-insert-button" onClick={() => onInsertChord(analysis.normalizedSymbol)}>
+        <Plus weight="bold" /> Add {analysis.normalizedSymbol} to timeline
+      </button>
 
       <section className="inspector-section">
         <h3>Chord tones</h3>

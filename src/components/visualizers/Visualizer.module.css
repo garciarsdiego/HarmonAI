@@ -150,6 +150,22 @@
   outline: none;
 }
 
+.dragPreview {
+  position: fixed;
+  z-index: 100;
+  padding: 7px 10px;
+  border: 1px solid #111111;
+  border-radius: 6px;
+  background: #111111;
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(17, 17, 17, 0.2);
+  font-family: "Geist Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 12px;
+  font-weight: 750;
+  pointer-events: none;
+  transform: translate(14px, 14px);
+}
+
 .interactiveGroup:focus-visible .focusShape {
   stroke: #111111;
   stroke-width: 3;
@@ -181,6 +197,17 @@
   stroke: #c9c8c4;
 }
 
+.circleSectorMode {
+  fill: #e1f3fe;
+  stroke: #a9d5ec;
+}
+
+.circleSectorSuggested {
+  fill: #fbf3db;
+  stroke: #dfcf9b;
+  stroke-dasharray: 5 4;
+}
+
 .circleSectorCurrent {
   fill: #edf3ec;
   stroke: #bfd1bd;
@@ -189,12 +216,6 @@
 .circleSectorSelected {
   fill: #111111;
   stroke: #111111;
-}
-
-.circleSectorSuggested {
-  fill: #fbf3db;
-  stroke: #dfcf9b;
-  stroke-dasharray: 5 4;
 }
 
 .circleLabel,

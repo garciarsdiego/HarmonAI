@@ -7,6 +7,10 @@ import { useStudioStore } from "@/store/useStudioStore";
 export function useStudioBoot() {
   const hydrated = useSyncExternalStore(
     () => () => undefined,
+    // IndexedDB hydration is asynchronous. Rendering the client shell right
+    // away prevents a failed or slow browser database from trapping the
+    // workspace on its loading screen; Zustand applies restored state when it
+    // becomes available.
     () => true,
     () => false,
   );

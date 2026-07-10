@@ -43,6 +43,51 @@ describe("studio project snapshots", () => {
     expect(useStudioStore.getState().lastDeletedProject).toBeNull();
   });
 
+  it("imports every project as a new local copy and retains its source identity", () => {
+    const imported = projectNamed("shared-original", "Shared sketch");
+    useStudioStore.getState().importProject(imported);
+
+    const state = useStudioStore.getState();
+    expect(state.project.id).not.toBe("shared-original");
+    expect(state.project.sourceProjectId).toBe("shared-original");
+    expect(state.projects).toHaveLength(1);
+  });
+
+  it("normalizes invalid concert pitch values at the store boundary", () => {
+    useStudioStore.getState().updateContext({ concertPitch: 999 });
+    expect(useStudioStore.getState().project.context.concertPitch).toBe(480);
+
+    useStudioStore.getState().updateContext({ concertPitch: Number.NaN });
+    expect(useStudioStore.getState().project.context.concertPitch).toBe(480);
+  });
+
+  it("clears project-specific suggestions when loading a saved project", () => {
+    const saved = projectNamed("project-saved", "Saved cadence");
+    useStudioStore.setState({
+      projects: [saved],
+      suggestions: [{
+        id: "old-suggestion",
+        title: "Old suggestion",
+        description: "Must not leak into the saved project.",
+        chords: ["C"],
+        source: "ai",
+        technique: "test",
+        tension: 1,
+        confidence: 1,
+        tags: [],
+        explanation: "test",
+      }],
+      suggestionsLoading: true,
+      suggestionsError: "previous failure",
+    });
+
+    useStudioStore.getState().loadProject(saved.id);
+
+    expect(useStudioStore.getState().suggestions).toEqual([]);
+    expect(useStudioStore.getState().suggestionsLoading).toBe(false);
+    expect(useStudioStore.getState().suggestionsError).toBeNull();
+  });
+
   it("keeps the requested library section in shared UI state", () => {
     useStudioStore.getState().setLibraryTab("projects");
     expect(useStudioStore.getState().libraryTab).toBe("projects");

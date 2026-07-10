@@ -22,6 +22,62 @@ describe("parseStudioProjectJson", () => {
     expect(result.ok).toBe(true);
   });
 
+  it("omits recording metadata because a JSON file cannot contain its IndexedDB blobs", () => {
+    const project = createDefaultProject();
+    project.recordings = [{
+      id: "recording_1",
+      name: "Browser-local take",
+      blobKey: "blob_1",
+      mimeType: "audio/webm",
+      durationMs: 200,
+      createdAt: new Date().toISOString(),
+      startBeat: 0,
+    }];
+    const result = parseStudioProjectJson(JSON.stringify(project));
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.project.recordings).toBeUndefined();
+      expect(result.recordingsOmitted).toBe(true);
+    }
+  });
+
+  it("restores recordings only from a self-contained project archive", () => {
+    const project = createDefaultProject();
+    project.recordings = [{
+      id: "recording_1",
+      name: "Take 1",
+      blobKey: "recording_1",
+      mimeType: "audio/webm",
+      durationMs: 1_000,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      startBeat: 0,
+    }];
+    const result = parseStudioProjectJson(JSON.stringify({
+      archiveVersion: 1,
+      project,
+      recordings: [{ blobKey: "recording_1", mimeType: "audio/webm", data: btoa("recording-data") }],
+    }));
+
+    expect(result).toMatchObject({ ok: true, recordingsOmitted: false });
+    if (!result.ok) return;
+    expect(result.project.recordings).toHaveLength(1);
+    expect(result.recordingBlobs).toHaveLength(1);
+    expect(result.recordingBlobs?.[0].blob.type).toBe("audio/webm");
+  });
+
+  it("validates the versioned canonical project document", () => {
+    const project = createDefaultProject();
+    const result = parseStudioProjectJson(JSON.stringify({ schemaVersion: 3, project }));
+
+    expect(result).toMatchObject({ ok: true, recordingsOmitted: false });
+  });
+
+  it("rejects unsupported versioned project documents", () => {
+    const result = parseStudioProjectJson(JSON.stringify({ schemaVersion: 99, project: createDefaultProject() }));
+    expect(result).toEqual({ ok: false, error: "Unsupported HarmonAI project schema version: 99." });
+  });
+
   it("returns a direct error for malformed JSON", () => {
     expect(parseStudioProjectJson("{not-json")).toEqual({
       ok: false,

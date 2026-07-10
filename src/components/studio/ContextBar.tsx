@@ -15,6 +15,38 @@ const meterOptions: Array<{ label: string; value: [number, number] }> = [
   { label: "7/8", value: [7, 8] },
 ];
 
+function TempoInput({ tempo, onCommit }: { tempo: number; onCommit: (tempo: number) => void }) {
+  const [draft, setDraft] = useState(String(tempo));
+
+  const commit = () => {
+    const parsedTempo = Number(draft);
+    if (!Number.isFinite(parsedTempo)) {
+      setDraft(String(tempo));
+      return;
+    }
+    const nextTempo = Math.max(30, Math.min(260, Math.round(parsedTempo)));
+    onCommit(nextTempo);
+    setDraft(String(nextTempo));
+  };
+
+  return (
+    <input
+      type="number"
+      min={30}
+      max={260}
+      step={1}
+      inputMode="numeric"
+      aria-label="Tempo in BPM"
+      value={draft}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.currentTarget.blur();
+      }}
+    />
+  );
+}
+
 export function ContextBar() {
   const context = useStudioStore((state) => state.project.context);
   const updateContext = useStudioStore((state) => state.updateContext);
@@ -78,13 +110,7 @@ export function ContextBar() {
       </label>
       <label className="compact-field tempo-field">
         <span>Tempo</span>
-        <input
-          type="number"
-          min={30}
-          max={260}
-          value={context.tempo}
-          onChange={(event) => updateContext({ tempo: Math.max(30, Math.min(260, Number(event.target.value))) })}
-        />
+        <TempoInput key={context.tempo} tempo={context.tempo} onCommit={(tempo) => updateContext({ tempo })} />
       </label>
       <label className="compact-field">
         <span>Style</span>

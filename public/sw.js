@@ -1,7 +1,10 @@
 /* HarmonAI offline shell. Keep this file dependency-free so it can be
  * registered directly from Next.js without a separate service-worker build. */
 
-const VERSION = "v2";
+// The registering client adds a fingerprint of the built application. Keeping
+// it in the script URL reliably triggers the browser's service-worker update
+// lifecycle for each release without making a development timestamp cache-bust.
+const VERSION = new URL(self.location.href).searchParams.get("revision") || "v3";
 const CACHE_PREFIX = "harmonic-desk";
 const SHELL_CACHE = `${CACHE_PREFIX}-shell-${VERSION}`;
 const RUNTIME_CACHE = `${CACHE_PREFIX}-runtime-${VERSION}`;
@@ -12,7 +15,6 @@ self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL_CACHE);
     await Promise.allSettled(SHELL_URLS.map((url) => cache.add(new Request(url, { cache: "reload" }))));
-    await self.skipWaiting();
   })());
 });
 

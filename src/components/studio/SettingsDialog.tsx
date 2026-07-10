@@ -52,7 +52,16 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           </label>
           <label className="form-field">
             <span>Concert pitch (A4)</span>
-            <input type="number" min={380} max={480} value={context.concertPitch} onChange={(event) => updateContext({ concertPitch: Number(event.target.value) })} />
+            <input
+              type="number"
+              min={380}
+              max={480}
+              value={context.concertPitch}
+              onChange={(event) => {
+                const value = Number(event.target.value);
+                if (Number.isFinite(value)) updateContext({ concertPitch: Math.max(380, Math.min(480, value)) });
+              }}
+            />
           </label>
         </section>
         <section>

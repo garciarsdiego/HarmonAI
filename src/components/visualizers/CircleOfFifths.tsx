@@ -1,9 +1,13 @@
 "use client";
 
 import { Chord, Note } from "@tonaljs/tonal";
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { MusicalContext } from "@/lib/music/types";
+import { getScaleNotes } from "@/lib/music/theory";
 import styles from "./Visualizer.module.css";
+
+const POINTER_DRAG_THRESHOLD = 8;
+const DRAG_POSITION_EVENT = "harmonai:chord-drag-position";
 
 const FIFTHS = ["C", "G", "D", "A", "E", "B", "F#", "Db", "Ab", "Eb", "Bb", "F"] as const;
 const RELATIVE_MINORS = ["Am", "Em", "Bm", "F#m", "C#m", "G#m", "D#m", "Bbm", "Fm", "Cm", "Gm", "Dm"] as const;
@@ -89,6 +93,10 @@ export function CircleOfFifths({
   className,
 }: CircleOfFifthsProps) {
   const clickTimer = useRef<number | null>(null);
+  const pointerDrag = useRef<{ symbol: string; startX: number; startY: number; moved: boolean } | null>(null);
+  const suppressNextClick = useRef(false);
+  const lastDropIndex = useRef<number | null>(null);
+  const [dragPreview, setDragPreview] = useState<{ symbol: string; x: number; y: number } | null>(null);
   const cx = 260;
   const cy = 260;
   const selectedRoot = chordRoot(selectedChord);
@@ -96,6 +104,14 @@ export function CircleOfFifths({
   const suggestedKeys = new Set(
     suggestedChords.map((symbol) => `${Note.chroma(chordRoot(symbol)) ?? "x"}:${isMinor(symbol) ? "m" : "M"}`),
   );
+  const modePitchClasses = new Set(getScaleNotes(context).map((note) => Note.chroma(note)).filter((chroma): chroma is number => chroma !== undefined));
+  const isInCurrentMode = (symbol: string) => {
+    const notes = Chord.get(symbol).notes;
+    return notes.length > 0 && notes.every((note) => {
+      const chroma = Note.chroma(note);
+      return chroma !== undefined && modePitchClasses.has(chroma);
+    });
+  };
 
   const chordPoint = (symbol: string) => {
     const root = chordRoot(symbol);
@@ -119,6 +135,10 @@ export function CircleOfFifths({
   }, []);
 
   const selectAfterClickWindow = (symbol: string) => {
+    if (suppressNextClick.current) {
+      suppressNextClick.current = false;
+      return;
+    }
     if (clickTimer.current !== null) window.clearTimeout(clickTimer.current);
     clickTimer.current = window.setTimeout(() => {
       onSelectChord?.(symbol);
@@ -132,13 +152,65 @@ export function CircleOfFifths({
     onInsertChord?.(symbol);
   };
 
+  const startPointerDrag = (event: PointerEvent<SVGGElement>, symbol: string) => {
+    if (event.button !== 0) return;
+    pointerDrag.current = { symbol, startX: event.clientX, startY: event.clientY, moved: false };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+
+  const resolveDropPosition = (clientX: number, clientY: number) => {
+    const dropTarget = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>("[data-chord-drop-index]");
+    if (!dropTarget) return null;
+    const baseIndex = Number(dropTarget.dataset.chordDropIndex);
+    if (!Number.isInteger(baseIndex) || baseIndex < 0) return null;
+    const bounds = dropTarget.getBoundingClientRect();
+    return dropTarget.dataset.chordDropKind === "chord" && clientX >= bounds.left + bounds.width / 2
+      ? baseIndex + 1
+      : baseIndex;
+  };
+
+  const updateDropPosition = (index: number | null) => {
+    if (lastDropIndex.current === index) return;
+    lastDropIndex.current = index;
+    window.dispatchEvent(new CustomEvent(DRAG_POSITION_EVENT, { detail: { index } }));
+  };
+
+  const movePointerDrag = (event: PointerEvent<SVGGElement>) => {
+    const drag = pointerDrag.current;
+    if (!drag) return;
+    if (!drag.moved) drag.moved = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >= POINTER_DRAG_THRESHOLD;
+    if (drag.moved) {
+      setDragPreview({ symbol: drag.symbol, x: event.clientX, y: event.clientY });
+      updateDropPosition(resolveDropPosition(event.clientX, event.clientY));
+    }
+  };
+
+  const finishPointerDrag = (event: PointerEvent<SVGGElement>) => {
+    const drag = pointerDrag.current;
+    pointerDrag.current = null;
+    setDragPreview(null);
+    if (!drag?.moved) return;
+    suppressNextClick.current = true;
+
+    const index = resolveDropPosition(event.clientX, event.clientY);
+    updateDropPosition(null);
+    if (index === null) return;
+    window.dispatchEvent(new CustomEvent("harmonai:insert-chord", { detail: { symbol: drag.symbol, index } }));
+  };
+
+  const cancelPointerDrag = () => {
+    pointerDrag.current = null;
+    setDragPreview(null);
+    updateDropPosition(null);
+  };
+
   return (
     <section className={joinClasses(styles.visualizer, className)} aria-label="Circle of fifths visualizer">
       <header className={styles.header}>
         <div className={styles.headerCopy}>
           <p className={styles.eyebrow}>Tonal map</p>
           <h2 className={styles.title}>Circle of fifths</h2>
-          <p className={styles.subtitle}>Select an existing chord to inspect it; double-click to append a chord.</p>
+          <p className={styles.subtitle}>Select to inspect, drag to place on the timeline, or double-click to append.</p>
         </div>
         <span className={styles.contextBadge}>{context.tonic} · {modeLabel(context.mode)}</span>
       </header>
@@ -166,6 +238,8 @@ export function CircleOfFifths({
             const current = samePitchClass(major, context.tonic);
             const majorSuggested = suggestedKeys.has(`${Note.chroma(major) ?? "x"}:M`);
             const minorSuggested = suggestedKeys.has(`${Note.chroma(minor.replace(/m$/, "")) ?? "x"}:m`);
+            const majorInMode = isInCurrentMode(major);
+            const minorInMode = isInCurrentMode(minor);
 
             return (
               <g key={major}>
@@ -173,15 +247,20 @@ export function CircleOfFifths({
                   className={styles.interactiveGroup}
                   role="button"
                   tabIndex={0}
-                  aria-label={`${major} major${current ? ", current key" : ""}${majorSelected ? ", selected" : ""}`}
+                  aria-label={`${major} major${current ? ", tonic" : ""}${majorInMode ? ", in current mode" : ""}${majorSuggested ? ", suggested" : ""}${majorSelected ? ", selected" : ""}`}
                   onClick={() => selectAfterClickWindow(major)}
                   onDoubleClick={() => insertWithoutSingleClick(major)}
+                  onPointerDown={(event) => startPointerDrag(event, major)}
+                  onPointerMove={movePointerDrag}
+                  onPointerUp={finishPointerDrag}
+                  onPointerCancel={cancelPointerDrag}
                   onKeyDown={(event) => activate(event, major)}
                 >
                   <path
                     className={joinClasses(
                       styles.circleSector,
                       styles.focusShape,
+                      majorInMode && styles.circleSectorMode,
                       current && styles.circleSectorCurrent,
                       majorSuggested && styles.circleSectorSuggested,
                       majorSelected && styles.circleSectorSelected,
@@ -208,15 +287,20 @@ export function CircleOfFifths({
                   className={styles.interactiveGroup}
                   role="button"
                   tabIndex={0}
-                  aria-label={`${minor.replace(/m$/, " minor")}${minorSelected ? ", selected" : ""}`}
+                  aria-label={`${minor.replace(/m$/, " minor")}${minorInMode ? ", in current mode" : ""}${minorSuggested ? ", suggested" : ""}${minorSelected ? ", selected" : ""}`}
                   onClick={() => selectAfterClickWindow(minor)}
                   onDoubleClick={() => insertWithoutSingleClick(minor)}
+                  onPointerDown={(event) => startPointerDrag(event, minor)}
+                  onPointerMove={movePointerDrag}
+                  onPointerUp={finishPointerDrag}
+                  onPointerCancel={cancelPointerDrag}
                   onKeyDown={(event) => activate(event, minor)}
                 >
                   <path
                     className={joinClasses(
                       styles.circleSector,
                       styles.focusShape,
+                      minorInMode && styles.circleSectorMode,
                       minorSuggested && styles.circleSectorSuggested,
                       minorSelected && styles.circleSectorSelected,
                     )}
@@ -250,11 +334,14 @@ export function CircleOfFifths({
         </svg>
       </div>
 
+      {dragPreview && <div className={styles.dragPreview} style={{ left: dragPreview.x, top: dragPreview.y }} aria-hidden="true">Dragging {dragPreview.symbol}</div>}
+
       <footer className={styles.legend}>
         <span className={styles.legendItem}><span className={joinClasses(styles.legendSwatch, styles.swatchSelected)} />Selected</span>
-        <span className={styles.legendItem}><span className={joinClasses(styles.legendSwatch, styles.swatchTonic)} />Current key</span>
+        <span className={styles.legendItem}><span className={joinClasses(styles.legendSwatch, styles.swatchTonic)} />Tonic</span>
+        <span className={styles.legendItem}><span className={joinClasses(styles.legendSwatch, styles.swatchPredominant)} />In mode</span>
         <span className={styles.legendItem}><span className={joinClasses(styles.legendSwatch, styles.swatchDominant)} />Suggested</span>
-        <span className={styles.hint}>Shift + Enter inserts the focused chord</span>
+        <span className={styles.hint}>Drag to place · Shift + Enter inserts</span>
       </footer>
     </section>
   );

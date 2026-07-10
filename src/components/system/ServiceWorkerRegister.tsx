@@ -22,7 +22,9 @@ export function ServiceWorkerRegister() {
     const checkForUpdate = () => void registration?.update().catch(() => undefined);
 
     navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
-    void navigator.serviceWorker.register("/sw.js").then((nextRegistration) => {
+    const revision = process.env.NEXT_PUBLIC_HARMONAI_BUILD_REVISION;
+    const serviceWorkerUrl = revision ? `/sw.js?revision=${encodeURIComponent(revision)}` : "/sw.js";
+    void navigator.serviceWorker.register(serviceWorkerUrl).then((nextRegistration) => {
       if (cancelled) return;
       registration = nextRegistration;
       checkWaiting();

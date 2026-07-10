@@ -60,6 +60,7 @@ export function VisualizerWorkspace({
   analysis,
   suggestions,
   onSelectSymbol,
+  onExploreSymbol,
   onInsertSymbol,
   onPreviewChord,
   onPreviewNote,
@@ -69,6 +70,7 @@ export function VisualizerWorkspace({
   analysis: HarmonicAnalysis | null;
   suggestions: HarmonicSuggestion[];
   onSelectSymbol: (symbol: string) => void;
+  onExploreSymbol: (symbol: string) => void;
   onInsertSymbol: (symbol: string) => void;
   onPreviewChord: (symbol: string) => void;
   onPreviewNote: (note: string) => void;
@@ -129,7 +131,7 @@ export function VisualizerWorkspace({
 
     switch (id) {
       case "circle":
-        return <CircleOfFifths {...common} progression={progression} suggestedChords={suggestedChords} onSelectChord={onSelectSymbol} onInsertChord={onInsertSymbol} onPreviewChord={onPreviewChord} />;
+        return <CircleOfFifths {...common} progression={progression} suggestedChords={suggestedChords} onSelectChord={onExploreSymbol} onInsertChord={onInsertSymbol} onPreviewChord={onPreviewChord} />;
       case "piano":
         return <PianoKeyboard {...common} highlightedNotes={analysis?.notes ?? []} onSelectNote={onInsertNote} onPreviewNote={onPreviewNote} />;
       case "fretboard":

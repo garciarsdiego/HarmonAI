@@ -10,6 +10,7 @@ const renderVoices = () => render(
     relatedKeys={[]}
     localSuggestions={[]}
     onPreviewChords={vi.fn()}
+    onInsertChord={vi.fn()}
     onGenerateVoices={vi.fn()}
   />,
 );

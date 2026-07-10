@@ -1,0 +1,668 @@
+.visualizer {
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  color: #111111;
+  background: #ffffff;
+  border: 1px solid #eaeaea;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.header {
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 10px 16px;
+  border-bottom: 1px solid #eaeaea;
+  background: #fbfbfa;
+}
+
+.headerCopy {
+  min-width: 0;
+}
+
+.eyebrow {
+  margin: 0 0 3px;
+  color: #666560;
+  font-family: "Geist Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.title {
+  margin: 0;
+  color: #111111;
+  font-family: "Geist Sans", "Helvetica Neue", Arial, sans-serif;
+  font-size: 15px;
+  font-weight: 680;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+}
+
+.subtitle {
+  max-width: 460px;
+  margin: 2px 0 0;
+  color: #666560;
+  font-family: "Geist Sans", "Helvetica Neue", Arial, sans-serif;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.contextBadge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 4px 8px;
+  color: #2f3437;
+  background: #f7f6f3;
+  border: 1px solid #e2e1dd;
+  border-radius: 999px;
+  font-family: "Geist Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.canvas {
+  min-height: 0;
+  flex: 1;
+  position: relative;
+  padding: 12px 16px;
+  background: #ffffff;
+}
+
+.canvasTight {
+  padding: 10px 14px 14px;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 190px;
+  overflow: visible;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 16px;
+  color: #666560;
+  background: #fbfbfa;
+  border-top: 1px solid #eaeaea;
+  font-family: "Geist Sans", "Helvetica Neue", Arial, sans-serif;
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legendSwatch {
+  width: 8px;
+  height: 8px;
+  border: 1px solid rgba(17, 17, 17, 0.12);
+  border-radius: 2px;
+  background: #f7f6f3;
+}
+
+.swatchTonic {
+  background: #edf3ec;
+}
+
+.swatchPredominant {
+  background: #e1f3fe;
+}
+
+.swatchDominant {
+  background: #fbf3db;
+}
+
+.swatchChromatic {
+  background: #fdebec;
+}
+
+.swatchSelected {
+  background: #111111;
+}
+
+.hint {
+  margin-left: auto;
+  color: #666560;
+}
+
+.interactiveGroup {
+  cursor: pointer;
+  outline: none;
+}
+
+.interactiveGroup:focus-visible .focusShape {
+  stroke: #111111;
+  stroke-width: 3;
+}
+
+.circleBase {
+  fill: #fbfbfa;
+  stroke: #eaeaea;
+  stroke-width: 1;
+}
+
+.circleGuide {
+  fill: none;
+  stroke: #efefed;
+  stroke-width: 1;
+}
+
+.circleSector {
+  fill: #ffffff;
+  stroke: #e6e6e3;
+  stroke-width: 1;
+  transition: fill 160ms ease, stroke 160ms ease, transform 160ms ease;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.interactiveGroup:hover .circleSector {
+  fill: #f7f6f3;
+  stroke: #c9c8c4;
+}
+
+.circleSectorCurrent {
+  fill: #edf3ec;
+  stroke: #bfd1bd;
+}
+
+.circleSectorSelected {
+  fill: #111111;
+  stroke: #111111;
+}
+
+.circleSectorSuggested {
+  fill: #fbf3db;
+  stroke: #dfcf9b;
+  stroke-dasharray: 5 4;
+}
+
+.circleLabel,
+.circleMinorLabel,
+.circleDegree,
+.circleCenterKey,
+.circleCenterMode,
+.circleCenterCaption {
+  pointer-events: none;
+  text-anchor: middle;
+  font-family: "Geist Sans", "Helvetica Neue", Arial, sans-serif;
+}
+
+.circleLabel {
+  fill: #2f3437;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.circleMinorLabel {
+  fill: #5f5e5a;
+  font-size: 12px;
+  font-weight: 620;
+}
+
+.circleDegree {
+  fill: #666560;
+  font-family: "Geist Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 8px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+}
+
+.circleSelectedText {
+  fill: #ffffff;
+}
+
+.circleCenter {
+  fill: #ffffff;
+  stroke: #e0dfdc;
+  stroke-width: 1;
+}
+
+.circleCenterKey {
+  fill: #111111;
+  font-size: 28px;
+  font-weight: 720;
+  letter-spacing: -0.04em;
+}
+
+.circleCenterMode {
+  fill: #4f4e4a;
+  font-size: 11px;
+  font-weight: 620;
+  text-transform: capitalize;
+}
+
+.circleCenterCaption {
+  fill: #666560;
+  font-family: "Geist Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.route {
+  fill: none;
+  stroke: #111111;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.74;
+}
+
+.routePoint {
+  fill: #111111;
+  stroke: #ffffff;
+  stroke-width: 2;
+}
+
+.keyboardFrame,
+.fretboardFrame,
+.graphFrame {
+  fill: #fbfbfa;
+  stroke: #eaeaea;
+  stroke-width: 1;
+}
+
+.whiteKey,
+.blackKey {
+  cursor: pointer;
+  outline: none;
+  transition: fill 120ms ease, stroke 120ms ease;
+}
+
+.whiteKeyShape {
+  fill: #ffffff;
+  stroke: #d9d9d5;
+  stroke-width: 1;
+}
+
+.whiteKey:hover .whiteKeyShape,
+.whiteKey:focus-visible .whiteKeyShape {
+  fill: #f7f6f3;
+  stroke: #111111;
+  stroke-width: 2;
+}
+
+.blackKeyShape {
+  fill: #2f3437;
+  stroke: #111111;
+  stroke-width: 1;
+}
+
+.blackKey:hover .blackKeyShape,
+.blackKey:focus-visible .blackKeyShape {
+  fill: #111111;
+  stroke: #111111;
+  stroke-width: 2;
+}
+
+.keyChord .whiteKeyShape {
+  fill: #e1f3fe;
+  stroke: #9ec9df;
+}
+
+.keyChord .blackKeyShape {
+  fill: #1f6c9f;
+  stroke: #154c70;
+}
+
+.keyHighlighted .whiteKeyShape {
+  fill: #fbf3db;
+  stroke: #ddc77f;
+}
+
+.keyHighlighted .blackKeyShape {
+  fill: #956400;
+  stroke: #6c4900;
+}
+
+.keyRoot .whiteKeyShape,
+.keyRoot .blackKeyShape {
+  fill: #111111;
+  stroke: #111111;
+}
+
+.keyLabel {
+  pointer-events: none;
+  fill: #666560;
+  font-family: "Geist Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 8px;
+  text-anchor: middle;
+}
+
+.blackKey .keyLabel,
+.keyRoot .keyLabel {
+  fill: #ffffff;
+}
+
+.rootMark {
+  pointer-events: none;
+  fill: #ffffff;
+  stroke: #ffffff;
+  stroke-width: 1;
+}
+
+.fretLine {
+  stroke: #d8d7d3;
+  stroke-width: 1;
+}
+
+.nutLine {
+  stroke: #111111;
+  stroke-width: 4;
+}
+
+.stringLine {
+  stroke: #a7a6a1;
+  stroke-linecap: round;
+}
+
+.capoLine {
+  stroke: #111111;
+  stroke-width: 7;
+  stroke-linecap: round;
+  opacity: 0.88;
+}
+
+.positionDot {
+  fill: #d4d3cf;
+}
+
+.noteMarker {
+  cursor: pointer;
+  outline: none;
+}
+
+.noteMarkerCircle {
+  fill: #ffffff;
+  stroke: #c9c8c4;
+  stroke-width: 1.5;
+  transition: fill 120ms ease, stroke 120ms ease, transform 120ms ease;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.noteMarker:hover .noteMarkerCircle,
+.noteMarker:focus-visible .noteMarkerCircle {
+  fill: #f7f6f3;
+  stroke: #111111;
+  stroke-width: 2;
+  transform: scale(1.07);
+}
+
+.noteChord .noteMarkerCircle {
+  fill: #e1f3fe;
+  stroke: #6ba8ca;
+}
+
+.noteHighlighted .noteMarkerCircle {
+  fill: #fbf3db;
+  stroke: #c6a943;
+}
+
+.noteRoot .noteMarkerCircle {
+  fill: #111111;
+  stroke: #111111;
+}
+
+.noteText {
+  pointer-events: none;
+  fill: #2f3437;
+  font-family: "Geist Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.noteRoot .noteText {
+  fill: #ffffff;
+}
+
+.fretNumber,
+.stringLabel {
+  fill: #666560;
+  font-family: "Geist Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 9px;
+}
+
+.fretNumber {
+  text-anchor: middle;
+}
+
+.stringLabel {
+  text-anchor: end;
+}
+
+.staffSurface {
+  min-height: 270px;
+  height: 100%;
+  overflow: auto;
+  padding: 10px 14px 16px;
+  background: #ffffff;
+}
+
+.abcTarget {
+  min-width: 620px;
+}
+
+.abcTarget :global(svg) {
+  display: block;
+  width: 100%;
+  max-width: none;
+}
+
+.abcTarget :global(.abcjs-note),
+.abcTarget :global(.abcjs-rest),
+.abcTarget :global(.abcjs-chord) {
+  cursor: pointer;
+}
+
+.abcTarget :global(.abcjs-note:hover),
+.abcTarget :global(.abcjs-rest:hover),
+.abcTarget :global(.abcjs-chord:hover) {
+  fill: #1f6c9f;
+}
+
+.staffError {
+  margin: 18px;
+  padding: 12px 14px;
+  color: #9f2f2d;
+  background: #fdebec;
+  border: 1px solid #ecc8c8;
+  border-radius: 6px;
+  font-family: "Geist Sans", "Helvetica Neue", Arial, sans-serif;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.graphEdge {
+  fill: none;
+  stroke: #d1d0cc;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.graphEdgeStrong {
+  stroke: #9b9a95;
+  stroke-width: 2;
+}
+
+.graphEdgeSuggested {
+  stroke: #c4a84d;
+  stroke-dasharray: 7 6;
+}
+
+.graphEdgeProgression {
+  stroke: #111111;
+  stroke-width: 3;
+}
+
+.graphEdgeLabel {
+  fill: #666560;
+  font-family: "Geist Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 8px;
+  text-anchor: middle;
+}
+
+.graphNode {
+  cursor: pointer;
+  outline: none;
+}
+
+.graphNodeCircle {
+  fill: #ffffff;
+  stroke: #cfcfcb;
+  stroke-width: 1.5;
+  transition: fill 160ms ease, stroke 160ms ease, transform 160ms ease;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.graphNode:hover .graphNodeCircle,
+.graphNode:focus-visible .graphNodeCircle {
+  stroke: #111111;
+  stroke-width: 2;
+  transform: scale(1.035);
+}
+
+.graphNodeTonic .graphNodeCircle {
+  fill: #edf3ec;
+  stroke: #9fbe9b;
+}
+
+.graphNodePredominant .graphNodeCircle {
+  fill: #e1f3fe;
+  stroke: #92c2dc;
+}
+
+.graphNodeDominant .graphNodeCircle {
+  fill: #fbf3db;
+  stroke: #d7bd67;
+}
+
+.graphNodeChromatic .graphNodeCircle {
+  fill: #fdebec;
+  stroke: #dfaaaa;
+}
+
+.graphNodeSuggested .graphNodeCircle {
+  stroke-dasharray: 5 4;
+  stroke-width: 2;
+}
+
+.graphNodeSelected .graphNodeCircle {
+  fill: #111111;
+  stroke: #111111;
+  stroke-width: 3;
+}
+
+.graphNodeSymbol,
+.graphNodeMeta {
+  pointer-events: none;
+  text-anchor: middle;
+  font-family: "Geist Sans", "Helvetica Neue", Arial, sans-serif;
+}
+
+.graphNodeSymbol {
+  fill: #111111;
+  font-size: 14px;
+  font-weight: 720;
+  letter-spacing: -0.02em;
+}
+
+.graphNodeMeta {
+  fill: #666560;
+  font-family: "Geist Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 8px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.graphNodeSelected .graphNodeSymbol,
+.graphNodeSelected .graphNodeMeta {
+  fill: #ffffff;
+}
+
+.graphColumnLabel {
+  fill: #a3a29d;
+  font-family: "Geist Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 8px;
+  font-weight: 650;
+  letter-spacing: 0.1em;
+  text-anchor: middle;
+  text-transform: uppercase;
+}
+
+@media (max-width: 900px) {
+  .header {
+    align-items: flex-start;
+  }
+
+  .subtitle,
+  .hint {
+    display: none;
+  }
+
+  .canvas {
+    padding: 10px;
+  }
+
+  .svg {
+    min-height: 220px;
+  }
+}
+
+@media (max-height: 760px) {
+  .header {
+    min-height: 48px;
+    padding-block: 7px;
+  }
+
+  .subtitle {
+    display: none;
+  }
+
+  .canvas {
+    padding-block: 8px;
+  }
+
+  .svg {
+    min-height: 150px;
+  }
+
+  .legend {
+    gap: 9px;
+    padding-block: 5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .circleSector,
+  .whiteKeyShape,
+  .blackKeyShape,
+  .noteMarkerCircle,
+  .graphNodeCircle {
+    transition: none;
+  }
+}

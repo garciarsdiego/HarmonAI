@@ -1,0 +1,60 @@
+{
+  "name": "harmonai",
+  "version": "0.1.0",
+  "description": "An interactive harmony workstation for chord progressions, voice leading, playback, and AI-assisted musical suggestions.",
+  "license": "MIT",
+  "author": "Diego Garcia",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/garciarsdiego/HarmonAI.git"
+  },
+  "bugs": {
+    "url": "https://github.com/garciarsdiego/HarmonAI/issues"
+  },
+  "homepage": "https://github.com/garciarsdiego/HarmonAI#readme",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "npm run lint && npm run typecheck && npm run test && npm run build"
+  },
+  "dependencies": {
+    "@phosphor-icons/react": "2.1.10",
+    "@tonaljs/tonal": "4.10.0",
+    "@tonejs/midi": "2.0.28",
+    "abcjs": "6.6.3",
+    "html-to-image": "1.11.13",
+    "jspdf": "4.2.1",
+    "lz-string": "1.5.0",
+    "next": "16.2.10",
+    "openai": "6.46.0",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "tone": "15.1.22",
+    "zod": "4.4.3",
+    "zustand": "5.0.14"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "6.9.1",
+    "@testing-library/react": "16.3.2",
+    "@types/node": "24.10.9",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "eslint": "9.39.2",
+    "eslint-config-next": "16.2.10",
+    "jsdom": "29.1.1",
+    "typescript": "5.9.3",
+    "vitest": "4.1.10"
+  },
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "overrides": {
+    "postcss": "8.5.16"
+  }
+}

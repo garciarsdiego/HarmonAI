@@ -1,0 +1,27 @@
+# dependencies
+/node_modules
+
+# Next.js
+/.next
+/out
+
+# production
+/build
+
+# local runtime output
+*.log
+/outputs
+/work
+
+# local secrets
+.env*
+!.env.example
+
+# tests and tooling
+/coverage
+*.tsbuildinfo
+next-env.d.ts
+
+# operating systems
+.DS_Store
+Thumbs.db
